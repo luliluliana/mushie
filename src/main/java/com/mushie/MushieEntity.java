@@ -2,12 +2,27 @@ package com.mushie;
 
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.ItemEntity;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.attribute.DefaultAttributeContainer;
 import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.entity.damage.DamageSource;
+import net.minecraft.entity.data.DataTracker;
+import net.minecraft.entity.data.TrackedData;
+import net.minecraft.entity.data.TrackedDataHandlerRegistry;
 import net.minecraft.entity.mob.MobEntity;
-import net.minecraft.entity.mob.PathAwareEntity;
+import net.minecraft.entity.passive.PassiveEntity;
+import net.minecraft.entity.passive.TameableEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.MathHelper;
@@ -17,18 +32,24 @@ import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.ChunkStatus;
 
 /**
- * Mushie: cubo-hongo que salta como slime. Mira siempre al bloque de hongo mas cercano
- * y, cuando no esta en "cooldown", se pega a uno durante 10-30 s.
- * Despues espera 20-120 s (paseando) antes de poder esconderse de nuevo.
+ * Mushie: cubo-hongo que salta como slime.
+ * - Mira siempre al bloque de hongo mas cercano y se esconde pegado a el (10-30 s),
+ *   luego espera 20-120 s. Escondido es solido (se puede saltar encima).
+ * - Con petalos rosas (pink petals) se adopta y te sigue.
+ * - Con el Stemcap puesto no se esconde mas.
  */
-public class MushieEntity extends PathAwareEntity {
+public class MushieEntity extends TameableEntity {
+	private static final TrackedData<Boolean> HIDDEN =
+			DataTracker.registerData(MushieEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+
 	private static final int SCAN_RADIUS = 12;
 	private static final int SCAN_HEIGHT = 6;
+	private static final double OWNER_LEAVE_DIST_SQ = 15.0 * 15.0;
+	private static final double OWNER_HIDE_DIST_SQ = 14.0 * 14.0;
 
 	private final World mushieWorld;
 
 	// --- estado (solo servidor) ---
-	private boolean hidden;
 	private int hiddenTicks;
 	private int cooldown;
 	private int hopDelay = 20;
@@ -47,7 +68,7 @@ public class MushieEntity extends PathAwareEntity {
 	private float targetSquish;
 	private boolean wasOnGround;
 
-	public MushieEntity(EntityType<? extends PathAwareEntity> type, World world) {
+	public MushieEntity(EntityType<? extends TameableEntity> type, World world) {
 		super(type, world);
 		this.mushieWorld = world;
 		this.lastHealth = this.getHealth();
@@ -60,8 +81,42 @@ public class MushieEntity extends PathAwareEntity {
 	}
 
 	@Override
+	protected void initDataTracker(DataTracker.Builder builder) {
+		super.initDataTracker(builder);
+		builder.add(HIDDEN, false);
+	}
+
+	public boolean isHidden() {
+		return this.dataTracker.get(HIDDEN);
+	}
+
+	private void setHidden(boolean value) {
+		this.dataTracker.set(HIDDEN, value);
+	}
+
+	public boolean hasHat() {
+		return !this.getEquippedStack(EquipmentSlot.HEAD).isEmpty();
+	}
+
+	@Override
+	public PassiveEntity createChild(ServerWorld world, PassiveEntity other) {
+		return null; // no se reproducen
+	}
+
+	@Override
 	public boolean canImmediatelyDespawn(double distanceSquared) {
 		return false;
+	}
+
+	/** Escondido = bloque solido: se puede caminar y saltar encima. */
+	@Override
+	public boolean isCollidable(Entity other) {
+		return this.isHidden();
+	}
+
+	@Override
+	public boolean isPushable() {
+		return !this.isHidden() && super.isPushable();
 	}
 
 	@Override
@@ -86,6 +141,68 @@ public class MushieEntity extends PathAwareEntity {
 		squish += (targetSquish - squish) * 0.5f;
 	}
 
+	// ------------------------------------------------------------ interaccion
+
+	@Override
+	public ActionResult interactMob(PlayerEntity player, Hand hand) {
+		ItemStack stack = player.getStackInHand(hand);
+		boolean petals = stack.isOf(Items.PINK_PETALS) && !this.isTamed();
+		boolean cap = stack.isOf(MushieMod.STEMCAP);
+		boolean handled = this.isHidden() || this.hasHat() || petals || cap;
+		if (!handled) {
+			return super.interactMob(player, hand);
+		}
+		if (mushieWorld.isClient()) {
+			return ActionResult.SUCCESS;
+		}
+
+		if (this.isHidden()) { // clickearlo lo saca del escondite
+			unhide(400 + this.random.nextInt(2001));
+		}
+
+		if (petals) {
+			stack.decrementUnlessCreative(1, player);
+			if (this.random.nextInt(3) == 0) {
+				this.setTamedBy(player);
+				this.setHealth(this.getMaxHealth());
+				mushieWorld.sendEntityStatus(this, (byte) 7); // corazones
+			} else {
+				mushieWorld.sendEntityStatus(this, (byte) 6); // humo
+			}
+			return ActionResult.SUCCESS;
+		}
+		if (this.hasHat()) { // click derecho = sacarle el gorro
+			dropHat();
+			this.playSound(SoundEvents.ENTITY_SLIME_JUMP, 0.5f, 0.8f);
+			return ActionResult.SUCCESS;
+		}
+		if (cap) { // ponerle el gorro
+			this.equipStack(EquipmentSlot.HEAD, stack.copyWithCount(1));
+			stack.decrementUnlessCreative(1, player);
+			this.playSound(SoundEvents.ENTITY_SLIME_JUMP, 0.5f, 1.6f);
+			return ActionResult.SUCCESS;
+		}
+		return ActionResult.SUCCESS;
+	}
+
+	private void dropHat() {
+		ItemStack hat = this.getEquippedStack(EquipmentSlot.HEAD).copy();
+		this.equipStack(EquipmentSlot.HEAD, ItemStack.EMPTY);
+		if (!hat.isEmpty()) {
+			ItemEntity item = new ItemEntity(mushieWorld, this.getX(), this.getY() + 0.6, this.getZ(), hat);
+			item.setToDefaultPickupDelay();
+			mushieWorld.spawnEntity(item);
+		}
+	}
+
+	@Override
+	public void onDeath(DamageSource source) {
+		if (!mushieWorld.isClient() && this.hasHat()) {
+			dropHat();
+		}
+		super.onDeath(source);
+	}
+
 	// ------------------------------------------------------------------ IA
 
 	private void serverTick() {
@@ -98,8 +215,10 @@ public class MushieEntity extends PathAwareEntity {
 			nearestMushroom = findNearestMushroom();
 		}
 
-		if (hidden) {
-			tickHidden(hurt);
+		LivingEntity owner = this.isTamed() ? this.getOwner() : null;
+
+		if (this.isHidden()) {
+			tickHidden(hurt, owner);
 			return;
 		}
 
@@ -123,11 +242,36 @@ public class MushieEntity extends PathAwareEntity {
 			}
 		}
 
-		if (cooldown <= 0 && nearestMushroom != null && tryHide()) {
+		// Con gorro no se esconde. Si tiene dueno, solo se esconde si el dueno esta cerca del bloque.
+		boolean canHide = !this.hasHat() && cooldown <= 0 && nearestMushroom != null;
+		if (canHide && owner != null) {
+			canHide = owner.squaredDistanceTo(nearestMushroom.getX() + 0.5, nearestMushroom.getY() + 0.5,
+					nearestMushroom.getZ() + 0.5) <= OWNER_HIDE_DIST_SQ;
+		}
+		if (canHide && tryHide()) {
 			return;
 		}
 		approachTicks = 0;
-		wander();
+
+		if (owner != null) {
+			follow(owner);
+		} else {
+			wander();
+		}
+	}
+
+	private void follow(LivingEntity owner) {
+		double d2 = this.squaredDistanceTo(owner);
+		if (d2 > 144.0) {
+			this.tryTeleportToOwner();
+			return;
+		}
+		if (d2 > 9.0 && this.isOnGround() && --hopDelay <= 0) {
+			double dx = owner.getX() - this.getX();
+			double dz = owner.getZ() - this.getZ();
+			double dist = Math.sqrt(dx * dx + dz * dz);
+			hop(dx, dz, dist, MathHelper.clamp(dist / 5.0, 0.12, 0.3));
+		}
 	}
 
 	private boolean tryHide() {
@@ -187,7 +331,7 @@ public class MushieEntity extends PathAwareEntity {
 	}
 
 	private void attach(BlockPos cell, BlockPos block) {
-		hidden = true;
+		setHidden(true);
 		hiddenTicks = 200 + this.random.nextInt(401); // 10-30 s
 		hideCell = cell;
 		hideBlock = block;
@@ -198,20 +342,29 @@ public class MushieEntity extends PathAwareEntity {
 		faceBlock(block);
 	}
 
-	private void tickHidden(boolean hurt) {
+	private void tickHidden(boolean hurt, LivingEntity owner) {
 		this.setVelocity(Vec3d.ZERO);
 		this.setPosition(hideCell.getX() + 0.5, hideCell.getY(), hideCell.getZ() + 0.5);
 		faceBlock(hideBlock);
 		hiddenTicks--;
-		if (hurt || hiddenTicks <= 0 || !isMushroom(mushieWorld.getBlockState(hideBlock))) {
-			hidden = false;
-			this.setNoGravity(false);
-			cooldown = 400 + this.random.nextInt(2001); // 20-120 s
-			hopDelay = 10;
-			hideCell = null;
-			hideBlock = null;
-			wanderTarget = null;
+
+		if (this.hasHat() || !isMushroom(mushieWorld.getBlockState(hideBlock))) {
+			unhide(400 + this.random.nextInt(2001));
+		} else if (owner != null && this.squaredDistanceTo(owner) > OWNER_LEAVE_DIST_SQ) {
+			unhide(100); // el dueno se alejo mas de 15 bloques: sale a seguirlo
+		} else if (hurt || hiddenTicks <= 0) {
+			unhide(400 + this.random.nextInt(2001)); // 20-120 s
 		}
+	}
+
+	private void unhide(int newCooldown) {
+		setHidden(false);
+		this.setNoGravity(false);
+		cooldown = newCooldown;
+		hopDelay = 10;
+		hideCell = null;
+		hideBlock = null;
+		wanderTarget = null;
 	}
 
 	/** Celda libre pegada a un lado del bloque, la mas cercana a Mushie. */

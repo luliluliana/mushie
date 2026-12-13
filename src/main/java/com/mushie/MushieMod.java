@@ -20,7 +20,7 @@ public class MushieMod implements ModInitializer {
 	public static final RegistryKey<EntityType<?>> MUSHIE_KEY =
 			RegistryKey.of(RegistryKeys.ENTITY_TYPE, Identifier.of(MOD_ID, "mushie"));
 
-	// SpawnGroup.CREATURE + sin registrar spawns en biomas = solo aparece con el huevo.
+	// Sin spawns en biomas: solo aparece con su huevo.
 	public static final EntityType<MushieEntity> MUSHIE = FabricEntityType.Builder
 			.createMob(MushieEntity::new, SpawnGroup.CREATURE,
 					b -> b.defaultAttributes(MushieEntity::createMushieAttributes))
@@ -29,6 +29,7 @@ public class MushieMod implements ModInitializer {
 			.build(MUSHIE_KEY);
 
 	public static Item MUSHIE_SPAWN_EGG;
+	public static Item STEMCAP;
 
 	@Override
 	public void onInitialize() {
@@ -38,6 +39,15 @@ public class MushieMod implements ModInitializer {
 		MUSHIE_SPAWN_EGG = Registry.register(Registries.ITEM, eggKey,
 				new SpawnEggItem(new Item.Settings().registryKey(eggKey).spawnEgg(MUSHIE)));
 
-		ItemGroupEvents.modifyEntriesEvent(ItemGroups.SPAWN_EGGS).register(entries -> entries.add(MUSHIE_SPAWN_EGG));
+		// Gorro: no se puede equipar el jugador, solo se le pone a un Mushie con click derecho.
+		RegistryKey<Item> capKey = RegistryKey.of(RegistryKeys.ITEM, Identifier.of(MOD_ID, "stemcap"));
+		STEMCAP = Registry.register(Registries.ITEM, capKey,
+				new Item(new Item.Settings().registryKey(capKey).maxCount(1)));
+
+		ItemGroupEvents.modifyEntriesEvent(ItemGroups.SPAWN_EGGS).register(entries -> {
+			entries.add(MUSHIE_SPAWN_EGG);
+			entries.add(STEMCAP);
+		});
+		ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(entries -> entries.add(STEMCAP));
 	}
 }

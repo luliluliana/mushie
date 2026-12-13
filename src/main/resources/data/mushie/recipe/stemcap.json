@@ -1,0 +1,7 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "equipment",
+	"key": { "S": "minecraft:mushroom_stem" },
+	"pattern": ["SSS", "S S"],
+	"result": { "id": "mushie:stemcap", "count": 1 }
+}

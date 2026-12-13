@@ -5,6 +5,7 @@ import com.mushie.MushieMod;
 import net.minecraft.client.render.entity.EntityRendererFactory;
 import net.minecraft.client.render.entity.MobEntityRenderer;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
 
@@ -29,6 +30,7 @@ public class MushieRenderer extends MobEntityRenderer<MushieEntity, MushieRender
 	public void updateRenderState(MushieEntity entity, MushieRenderState state, float tickProgress) {
 		super.updateRenderState(entity, state, tickProgress);
 		state.squish = MathHelper.lerp(tickProgress, entity.prevSquish, entity.squish);
+		state.hasHat = !entity.getEquippedStack(EquipmentSlot.HEAD).isEmpty();
 	}
 
 	/** Squash & stretch estilo slime. */
