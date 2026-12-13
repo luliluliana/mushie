@@ -103,6 +103,12 @@ public class MushieEntity extends TameableEntity {
 		return null; // no se reproducen
 	}
 
+	
+	@Override
+	public boolean isBreedingItem(ItemStack stack) {
+		return false; // no se reproducen
+	}
+
 	@Override
 	public boolean canImmediatelyDespawn(double distanceSquared) {
 		return false;
