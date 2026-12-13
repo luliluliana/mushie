@@ -1,0 +1,10 @@
+{
+	"model": {
+		"type": "minecraft:model",
+		"model": "mushie:item/mushie_spawn_egg",
+		"tints": [
+			{ "type": "minecraft:constant", "value": -3596248 },
+			{ "type": "minecraft:constant", "value": -1 }
+		]
+	}
+}

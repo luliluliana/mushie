@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "mushie",
+	"version": "${version}",
+	"name": "Mushie",
+	"description": "Agrega a Mushie, un mob-hongo que se esconde pegado a los bloques de hongo. Solo aparece con su huevo.",
+	"authors": ["Vos"],
+	"license": "CC0-1.0",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["com.mushie.MushieMod"],
+		"client": ["com.mushie.client.MushieModClient"]
+	},
+	"depends": {
+		"fabricloader": ">=0.16.0",
+		"minecraft": "~1.21.9",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}
